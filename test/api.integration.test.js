@@ -1,3 +1,4 @@
+import { today } from '../src/validation.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -83,6 +84,26 @@ test('Banquet HTTP API against a MongoDB replica set', async (t) => {
     query.set('startTime', '22:00');
     assert.equal((await request('GET', `/availability?${query}`)).body.available, true);
     assert.equal((await request('DELETE', `/admin/halls/${hall.id}`, { admin: true })).status, 409);
+  });
+
+  await t.test('scheduled-day completion is enforced and preserved in bootstrap', async () => {
+    const future = await request('PATCH', `/admin/bookings/${booking.id}/status`, { admin: true, body: { status: 'completed' } });
+    assert.equal(future.status, 409);
+    assert.match(future.body.error, /date has not arrived/);
+    const rescheduleAndComplete = await request('PATCH', `/admin/bookings/${booking.id}`, { admin: true, body: { status: 'completed', eventDate: today() } });
+    assert.equal(rescheduleAndComplete.status, 409);
+    const event = await request('POST', '/admin/bookings', { admin: true, body: {
+      ...publicBooking, hallId: hall.id, status: 'confirmed', eventDate: today(),
+    } });
+    assert.equal(event.status, 201, JSON.stringify(event.body));
+    const completed = await request('PATCH', `/admin/bookings/${event.body.id}/status`, { admin: true, body: { status: 'completed' } });
+    assert.equal(completed.status, 200, JSON.stringify(completed.body));
+    assert.equal(completed.body.status, 'completed');
+    assert.ok(completed.body.completedAt);
+    const bootstrap = await request('GET', '/admin/bootstrap', { admin: true });
+    assert.equal(bootstrap.body.bookings.find((row) => row.id === event.body.id).status, 'completed');
+    const params = new URLSearchParams({ hallId: hall.id, eventDate: today(), startTime: '19:00', endTime: '21:00' });
+    assert.equal((await request('GET', `/availability?${params}`)).body.available, false);
   });
 
   await t.test('decimal payment, refund limits, balance, deletion and reports', async () => {
