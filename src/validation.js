@@ -57,7 +57,10 @@ export const expense = z.object({
   title: required(), category: required(80), amount: positiveMoney, date, description: optional(),
 });
 export const message = z.object({ name: required(), phone, email: optionalEmail, message: required(2000) });
-export const feedback = z.object({ name: required(), rating: z.number().int().min(1).max(5), message: optional() });
+export const feedback = z.object({
+  name: required(), rating: z.number().int().min(1).max(5), message: optional(),
+  publicNameConsent: z.boolean().default(false),
+});
 export const login = z.object({ email, password: z.string().min(1).max(128) });
 export const passwordChange = z.object({
   currentPassword: z.string().min(1).max(128), newPassword: z.string().min(12).max(128),
