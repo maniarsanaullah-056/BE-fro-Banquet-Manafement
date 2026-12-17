@@ -14,5 +14,14 @@ export function redactPublicReview(text = '') {
 }
 
 export function publicReview(row) {
-  return { id: String(row._id), rating: row.rating, text: redactPublicReview(row.publicReviewText) };
+  const submitted = typeof row.createdAt === 'string' || row.createdAt instanceof Date ? new Date(row.createdAt) : null;
+  const name = typeof row.name === 'string' ? row.name.trim() : '';
+  const showName = row.publicNameConsent === true && name && redactPublicReview(name) === name;
+  return {
+    id: String(row._id),
+    rating: row.rating,
+    text: redactPublicReview(row.publicReviewText),
+    ...(showName ? { name } : {}),
+    ...(submitted && Number.isFinite(submitted.getTime()) ? { submittedAt: submitted.toISOString() } : {}),
+  };
 }

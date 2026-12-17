@@ -74,7 +74,7 @@ export function createApp(connection, { frontendOrigin = 'http://localhost:5173'
   app.get('/api/reviews', limit(120), json(async () => {
     const rows = await inbox.find(
       { type: 'feedback', reviewStatus: 'approved', rating: { $in: [1, 2, 3, 4, 5] } },
-      { projection: { rating: 1, publicReviewText: 1 } },
+      { projection: { rating: 1, publicReviewText: 1, name: 1, publicNameConsent: 1, createdAt: 1 } },
     ).sort({ approvedAt: -1, _id: 1 }).limit(12).toArray();
     return { reviews: rows.map(publicReview) };
   }));

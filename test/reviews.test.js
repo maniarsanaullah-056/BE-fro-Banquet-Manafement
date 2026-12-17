@@ -1,3 +1,4 @@
+import { publicReview } from '../src/reviews.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -14,7 +15,7 @@ test('only admin-approved feedback is public; hiding preserves the original inbo
     insertOne: async (row) => rows.push(row),
     find(filter = {}, opts = {}) {
       let result = rows.filter((row) => matches(row, filter));
-      if (opts.projection) result = result.map(({ _id, rating, publicReviewText }) => ({ _id, rating, publicReviewText }));
+      if (opts.projection) result = result.map(({ _id, rating, publicReviewText, name, publicNameConsent, createdAt }) => ({ _id, rating, publicReviewText, name, publicNameConsent, createdAt }));
       return { sort() { return this; }, limit(n) { result = result.slice(0, n);return this; }, async toArray() { return result; } };
     },
     findOneAndUpdate: async (filter, update) => {
@@ -58,7 +59,7 @@ test('only admin-approved feedback is public; hiding preserves the original inbo
   }, true);
   assert.equal(approval.status, 200);
   assert.deepEqual((await request('GET', '/reviews')).body.reviews, [{
-    id, rating: 5, text: 'Great hall. Email [email hidden] or [phone hidden]',
+    id, rating: 5, text: 'Great hall. Email [email hidden] or [phone hidden]', submittedAt: pending.createdAt,
   }]);
   assert.equal((await request('PATCH', '/admin/reviews/' + id, { approved: false }, true)).status, 200);
   assert.deepEqual((await request('GET', '/reviews')).body.reviews, []);
@@ -66,4 +67,21 @@ test('only admin-approved feedback is public; hiding preserves the original inbo
   assert.equal(hidden.message, 'Original text');
   assert.equal(hidden.name, 'Private Guest');
   assert.equal(hidden.reviewStatus, 'hidden');
+  const named = await request('POST', '/customer-inbox/feedback', { name: 'Public Guest', rating: 4, publicNameConsent: true });
+  assert.equal(named.status, 201);
+  assert.deepEqual((await request('GET', '/reviews')).body.reviews, []);
+  const namedApproval = await request('PATCH', '/admin/reviews/' + named.body.id, { approved: true, text: 'Thank you' }, true);
+  const [published] = (await request('GET', '/reviews')).body.reviews;
+  assert.equal(published.name, 'Public Guest');
+  assert.equal(published.submittedAt, namedApproval.body.review.createdAt);
+
+});
+
+test('public metadata requires consent, uses submission time and suppresses contact details in the name', () => {
+  const privateReview = { _id: 'r1', name: 'Private Guest', rating: 5, createdAt: '2026-12-16T18:23:00Z', approvedAt: '2026-12-17T05:00:00Z' };
+  assert.deepEqual(publicReview(privateReview), { id: 'r1', rating: 5, text: '', submittedAt: '2026-12-16T18:23:00.000Z' });
+  assert.equal(publicReview({ ...privateReview, publicNameConsent: true }).name, 'Private Guest');
+  assert.equal(publicReview({ ...privateReview, publicNameConsent: true, name: 'guest@example.test' }).name, undefined);
+  assert.equal(publicReview({ ...privateReview, publicNameConsent: true, name: '+92 300 1234567' }).name, undefined);
+  assert.equal(publicReview({ ...privateReview, createdAt: 'not a date' }).submittedAt, undefined);
 });
