@@ -5,6 +5,7 @@ import { ZodError } from 'zod';
 import { auth } from './auth.js';
 import { business } from './business.js';
 import { asRecord } from './db.js';
+import { publicReview, redactPublicReview, reviewModeration } from './reviews.js';
 import { ApiError, availability, feedback, id, message, parse, settings, statusUpdate, track } from './validation.js';
 
 export function createApp(connection, { frontendOrigin = 'http://localhost:5173', secureCookie = false } = {}) {
@@ -57,7 +58,10 @@ export function createApp(connection, { frontendOrigin = 'http://localhost:5173'
   app.post('/api/bookings/track', limit(30), json((req) => service.track(parse(track, req.body))));
 
   const submitInbox = (type, schema) => json(async (req) => {
-    const row = { _id: randomUUID(), ...parse(schema, req.body), type, createdAt: new Date().toISOString() };
+    const row = {
+      _id: randomUUID(), ...parse(schema, req.body), type, createdAt: new Date().toISOString(),
+      ...(type === 'feedback' ? { reviewStatus: 'pending' } : {}),
+    };
     await inbox.insertOne(row);
     return { id: row._id };
   }, 201);
@@ -66,6 +70,25 @@ export function createApp(connection, { frontendOrigin = 'http://localhost:5173'
   app.get('/api/customer-inbox', requireAdmin, json(async () => ({
     entries: (await inbox.find().sort({ createdAt: -1, _id: 1 }).toArray()).map(asRecord),
   })));
+
+  app.get('/api/reviews', limit(120), json(async () => {
+    const rows = await inbox.find(
+      { type: 'feedback', reviewStatus: 'approved', rating: { $in: [1, 2, 3, 4, 5] } },
+      { projection: { rating: 1, publicReviewText: 1 } },
+    ).sort({ approvedAt: -1, _id: 1 }).limit(12).toArray();
+    return { reviews: rows.map(publicReview) };
+  }));
+
+  app.patch('/api/admin/reviews/:id', requireAdmin, json(async (req) => {
+    const change = parse(reviewModeration, req.body);
+    const filter = { _id: key(req), type: 'feedback', rating: { $in: [1, 2, 3, 4, 5] } };
+    const update = change.approved
+      ? { reviewStatus: 'approved', publicReviewText: redactPublicReview(change.text), approvedAt: new Date().toISOString() }
+      : { reviewStatus: 'hidden' };
+    const row = await inbox.findOneAndUpdate(filter, { $set: update }, { returnDocument: 'after' });
+    if (!row) throw new ApiError(404, 'Review not found.');
+    return { review: asRecord(row) };
+  }));
 
   const admin = express.Router();
   admin.use(requireAdmin);
