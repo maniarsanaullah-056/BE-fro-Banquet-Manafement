@@ -1,3 +1,4 @@
+import { assertBookingCompletion } from '../src/validation.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { financials } from '../src/business.js';
@@ -45,4 +46,14 @@ test('legacy conversion preserves linked IDs and excludes old credentials', () =
   assert.equal(tables.inbox[0].rating, 5);
   assert.equal(JSON.stringify(tables).includes('old-demo-only'), false);
   assert.throws(() => prepareLegacy({ data: { ...data, banquet_bookings: [] } }), /missing booking/);
+});
+
+test('only an existing confirmed booking can be completed on its scheduled day', () => {
+  const row = { status: 'confirmed', eventDate: '2030-01-10' };
+  assert.throws(() => assertBookingCompletion(row, row.eventDate, '2030-01-05'), /date has not arrived/);
+  assert.throws(() => assertBookingCompletion(row, row.eventDate, '2030-01-11'), /scheduled event date/);
+  assert.throws(() => assertBookingCompletion({ ...row, status: 'cancelled' }, row.eventDate, row.eventDate), /Confirm this booking/);
+  assert.throws(() => assertBookingCompletion(null, row.eventDate, row.eventDate), /Confirm this booking/);
+  assert.throws(() => assertBookingCompletion(row, '2030-01-05', '2030-01-05'), /Save the new event date/);
+  assert.doesNotThrow(() => assertBookingCompletion(row, row.eventDate, row.eventDate));
 });

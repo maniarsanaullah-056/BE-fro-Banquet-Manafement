@@ -72,3 +72,10 @@ export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ka
 export function assertTimeOrder({ startTime, endTime }) {
   if (endTime <= startTime) throw new ApiError(400, 'End time must be after start time.');
 }
+
+export function assertBookingCompletion(previous, eventDate, currentDate = today()) {
+  if (previous?.status !== 'confirmed') throw new ApiError(409, 'Confirm this booking before marking it completed.');
+  if (previous.eventDate !== eventDate) throw new ApiError(409, 'Save the new event date before marking this booking completed.');
+  if (eventDate > currentDate) throw new ApiError(409, 'This booking cannot be completed yet. Its event date has not arrived.');
+  if (eventDate !== currentDate) throw new ApiError(409, 'A booking can only be marked completed on its scheduled event date.');
+}

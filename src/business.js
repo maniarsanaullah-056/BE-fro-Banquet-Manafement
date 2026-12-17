@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { asRecord, businessWrite, snapshot } from './db.js';
 import {
-  ApiError, assertTimeOrder, booking, expense, hall, parse, payment, phoneKey, today, toPaisa,
+  ApiError, assertBookingCompletion, assertTimeOrder, booking, expense, hall, parse, payment, phoneKey, today, toPaisa,
 } from './validation.js';
 
 export const bookingRecord = (doc) => {
@@ -28,7 +28,7 @@ const netPaisa = (entries) => entries.reduce((sum, entry) => sum + (entry.type =
 const inPaisa = ({ amount, ...fields }) => ({ ...fields, amountPaisa: toPaisa(amount) });
 const dateNow = () => new Date().toISOString();
 const overlap = (data, id) => ({
-  hallId: data.hallId, eventDate: data.eventDate, status: 'confirmed',
+  hallId: data.hallId, eventDate: data.eventDate, status: { $in: ['confirmed', 'completed'] },
   startTime: { $lt: data.endTime }, endTime: { $gt: data.startTime },
   ...(id ? { _id: { $ne: id } } : {}),
 });
@@ -54,6 +54,11 @@ export function business(connection) {
     const previous = id ? await find(bookings, id, 'Booking', session) : null;
     const data = parse(booking, { ...(previous ? bookingRecord(previous) : {}), ...raw, ...(publicRequest ? { status: 'pending' } : {}) });
     assertTimeOrder(data);
+    const completing = data.status === 'completed' && previous?.status !== 'completed';
+    if (completing) assertBookingCompletion(previous, data.eventDate);
+    if (previous?.status === 'completed' && data.status === 'completed' && data.eventDate !== previous.eventDate) {
+      throw new ApiError(409, 'The scheduled date of a completed booking cannot be changed.');
+    }
     if ((publicRequest || !previous || data.eventDate !== previous.eventDate) && data.eventDate < today()) {
       throw new ApiError(400, 'Event date cannot be in the past.');
     }
@@ -66,7 +71,7 @@ export function business(connection) {
       throw new ApiError(400, `This hall allows ${selectedHall.minGuests} to ${selectedHall.capacity} guests.`);
     }
     if ((publicRequest || data.status === 'confirmed') && await bookings.findOne(overlap(data, id), { session })) {
-      throw new ApiError(409, 'This hall already has a confirmed booking for that time.');
+      throw new ApiError(409, 'This hall already has a booking for that time.');
     }
     const { totalAmount, ...fields } = data;
     const totalPaisa = toPaisa(publicRequest ? selectedHall.pricePerEvent : totalAmount ?? selectedHall.pricePerEvent);
@@ -88,7 +93,9 @@ export function business(connection) {
       _id: id || randomUUID(), reference: previous?.reference || `BK-${data.eventDate.replaceAll('-', '')}-${randomBytes(6).toString('hex').toUpperCase()}`,
       hallName: selectedHall.name, customerId: customer._id, phoneKey: key, totalPaisa,
       createdAt: previous?.createdAt || dateNow(), updatedAt: dateNow(),
+      ...(completing ? { completedAt: dateNow() } : {}),
     };
+    if (doc.status !== 'completed') delete doc.completedAt;
     await bookings.replaceOne({ _id: doc._id }, doc, { session, upsert: true });
     return bookingRecord(doc);
   });
