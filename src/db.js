@@ -14,6 +14,7 @@ export async function openDatabase(uri, databaseName) {
       db.collection('bookings').createIndex({ customerId: 1 }),
       db.collection('payments').createIndex({ bookingId: 1, date: -1 }),
       db.collection('inbox').createIndex({ type: 1, createdAt: -1 }),
+      db.collection('inbox').createIndex({ type: 1, reviewStatus: 1, approvedAt: -1, _id: 1 }),
       db.collection('locks').updateOne({ _id: 'business' }, { $setOnInsert: { version: 0 } }, { upsert: true }),
     ]);
     return { client, db };
