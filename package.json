@@ -1,0 +1,30 @@
+{
+  "name": "banquet-backend",
+  "version": "1.0.0",
+  "description": "Express and MongoDB API for the Banquet Management System",
+  "main": "src/server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "admin:create": "node --env-file-if-exists=.env scripts/create-admin.js",
+    "test:integration": "node --env-file-if-exists=.env --test test/api.integration.test.js",
+    "import:legacy": "node --env-file-if-exists=.env scripts/import-legacy.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "mongodb": "^7.10.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=22.16"
+  }
+}
