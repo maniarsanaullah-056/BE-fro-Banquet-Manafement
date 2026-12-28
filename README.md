@@ -108,3 +108,6 @@ Integration tests create and remove randomly named test databases on the server 
 - **This website origin is not allowed**. Match `FRONTEND_ORIGIN` to the exact Vite URL and restart the API. Use the Vite proxy for browser calls.
 - **Sign in as an admin**. Confirm that login succeeds and the browser fetch includes credentials. Keep `COOKIE_SECURE=false` for local HTTP.
 - **Port already in use**. Change `PORT` and update the Vite proxy target to match.
+
+### Admin password recovery
+On the trusted backend computer run `npm run admin:recovery -- admin@example.com` (replace with your actual admin login email). The command issues a private, random 15-minute one-time recovery code; it does not change the password. Open Admin Login, select Forgot Password, and submit your email, recovery code and new password (12–128 characters). A successful reset invalidates existing sessions and consumes the code. Generating a new code invalidates the previous one. Do not share the code or put it in logs, Git, or chat. Email delivery is not configured; the code must be issued by someone with trusted backend/database access.

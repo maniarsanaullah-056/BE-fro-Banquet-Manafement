@@ -62,6 +62,10 @@ export const feedback = z.object({
   publicNameConsent: z.boolean().default(false),
 });
 export const login = z.object({ email, password: z.string().min(1).max(128) });
+export const passwordReset = z.object({
+  email, code: z.string().trim().regex(/^[a-f0-9]{48}$/i).transform((value) => value.toLowerCase()),
+  newPassword: z.string().min(12).max(128),
+});
 export const passwordChange = z.object({
   currentPassword: z.string().min(1).max(128), newPassword: z.string().min(12).max(128),
 });

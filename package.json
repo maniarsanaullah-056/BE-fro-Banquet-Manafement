@@ -10,7 +10,9 @@
     "test": "node --test test/unit.test.js test/reviews.test.js",
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "start": "node --env-file-if-exists=.env src/server.js",
+    "admin:recovery": "node --env-file-if-exists=.env scripts/admin-recovery.js",
     "admin:create": "node --env-file-if-exists=.env scripts/create-admin.js",
+    "test:recovery": "node --env-file-if-exists=.env --test test/password-recovery.integration.test.js",
     "test:integration": "node --env-file-if-exists=.env --test test/api.integration.test.js",
     "import:legacy": "node --env-file-if-exists=.env scripts/import-legacy.js"
   },
