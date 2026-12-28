@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Router } from 'express';
-import { ApiError, login, parse, passwordChange, profile } from './validation.js';
+import { ApiError, login, parse, passwordChange, passwordReset, profile, email as emailSchema } from './validation.js';
 
 const scrypt = promisify(scryptCallback);
 const options = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
@@ -24,6 +24,32 @@ export async function createAdmin(db, profileData, password) {
   return publicAdmin(admin);
 }
 
+/** Only trusted operators with database access can issue recovery codes. */
+export async function issueRecoveryCode(db, email) {
+  const normalizedEmail = parse(emailSchema, email);
+  const code = randomBytes(24).toString('hex');
+  const result = await db.collection('admins').updateOne(
+    { email: normalizedEmail },
+    { $set: { recovery: { hash: tokenHash(code), expiresAt: new Date(Date.now() + 15 * 60 * 1000) } } },
+  );
+  if (!result.matchedCount) throw new ApiError(404, 'Admin account not found.');
+  return code;
+}
+
+export async function resetAdminPassword(db, input) {
+  const { email, code, newPassword } = parse(passwordReset, input);
+  const admins = db.collection('admins');
+  const filter = { email, 'recovery.hash': tokenHash(code), 'recovery.expiresAt': { $gt: new Date() } };
+  const admin = await admins.findOne(filter);
+  if (!admin) throw new ApiError(400, 'Invalid or expired recovery code.');
+  const passwordHash = await hashPassword(newPassword);
+  const result = await admins.updateOne(
+    { ...filter, _id: admin._id, 'recovery.expiresAt': { $gt: new Date() }, 'passwordHash.key': admin.passwordHash.key },
+    { $set: { passwordHash, sessionVersion: randomUUID() }, $unset: { recovery: '' } },
+  );
+  if (!result.matchedCount) throw new ApiError(400, 'Invalid or expired recovery code.');
+}
+
 function readSessionToken(req) {
   const cookie = (req.headers.cookie || '').split(';').map((part) => part.trim())
     .find((part) => part.startsWith(`${cookieName}=`));
@@ -43,7 +69,7 @@ export function auth({ db, secureCookie }) {
     const id = tokenHash(token);
     const session = await sessions.findOne({ _id: id, expiresAt: { $gt: new Date() } });
     const admin = session && await admins.findOne({ _id: session.adminId });
-    if (!admin) throw new ApiError(401, 'Sign in as an admin.');
+    if (!admin || (session.sessionVersion ?? null) !== (admin.sessionVersion ?? null)) throw new ApiError(401, 'Sign in as an admin.');
     req.admin = publicAdmin(admin);
     req.sessionId = id;
     next();
@@ -59,13 +85,17 @@ export function auth({ db, secureCookie }) {
     const oldToken = readSessionToken(req);
     if (oldToken) await sessions.deleteOne({ _id: tokenHash(oldToken) });
     const token = randomBytes(32).toString('hex');
-    await sessions.insertOne({ _id: tokenHash(token), adminId: admin._id, expiresAt: new Date(Date.now() + lifetime) });
+    await sessions.insertOne({ _id: tokenHash(token), adminId: admin._id, sessionVersion: admin.sessionVersion ?? null, expiresAt: new Date(Date.now() + lifetime) });
     res.cookie(cookieName, token, { ...cookie, maxAge: lifetime }).json({ admin: publicAdmin(admin) });
+  });
+  router.post('/reset-password', async (req, res) => {
+    await resetAdminPassword(db, req.body);
+    res.clearCookie(cookieName, cookie).status(204).end();
   });
   router.get('/me', requireAdmin, (req, res) => res.json({ admin: req.admin }));
   router.patch('/me', requireAdmin, async (req, res) => {
     const data = parse(profile, { ...req.admin, ...req.body });
-    const admin = await admins.findOneAndUpdate({ _id: req.admin.id }, { $set: data }, { returnDocument: 'after' });
+    const admin = await admins.findOneAndUpdate({ _id: req.admin.id }, { $set: data, $unset: { recovery: '' } }, { returnDocument: 'after' });
     res.json({ admin: publicAdmin(admin) });
   });
   router.patch('/password', requireAdmin, async (req, res) => {
@@ -77,7 +107,7 @@ export function auth({ db, secureCookie }) {
     }
     const result = await admins.updateOne(
       { _id: admin._id, 'passwordHash.key': admin.passwordHash.key },
-      { $set: { passwordHash: await hashPassword(newPassword) } },
+      { $set: { passwordHash: await hashPassword(newPassword) }, $unset: { recovery: '' } },
     );
     if (!result.matchedCount) throw new ApiError(409, 'Password changed already. Try again.');
     await sessions.deleteMany({ adminId: admin._id, _id: { $ne: req.sessionId } });

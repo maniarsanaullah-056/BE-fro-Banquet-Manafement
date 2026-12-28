@@ -48,6 +48,7 @@ export function createApp(connection, { frontendOrigin = 'http://localhost:5173'
     return { status: 'ok', database: 'mongodb' };
   }));
   app.use('/api/auth/login', limit(15));
+  app.use('/api/auth/reset-password', limit(10));
   app.use('/api/auth', authRoutes);
 
   app.get('/api/halls', json(() => service.listHalls(true)));
